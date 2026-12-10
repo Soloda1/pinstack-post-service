@@ -133,11 +133,6 @@ clean-post-infrastructure:
 	@echo "🧹 Полная очистка всей инфраструктуры..."
 	cd $(SYSTEM_TESTS_DIR) && \
 	docker compose -f docker-compose.test.yml down -v
-	@echo "🧹 Очистка Docker контейнеров, образов и volumes..."
-	docker container prune -f
-	docker image prune -a -f
-	docker volume prune -f
-	docker network prune -f
 	@echo "✅ Полная очистка завершена"
 
 # Полные интеграционные тесты (с очисткой)
@@ -220,22 +215,8 @@ quick-test-local: setup-system-tests
 clean: clean-post-infrastructure
 	go clean
 	rm -f $(BINARY_NAME)
-	@echo "🧹 Финальная очистка Docker системы..."
-	docker system prune -a -f --volumes
 	@echo "✅ Вся очистка завершена"
 
-# Экстренная полная очистка Docker (если что-то пошло не так)
-clean-docker-force:
-	@echo "🚨 ЭКСТРЕННАЯ ПОЛНАЯ ОЧИСТКА DOCKER..."
-	@echo "⚠️  Это удалит ВСЕ Docker контейнеры, образы, volumes и сети!"
-	@read -p "Продолжить? (y/N): " confirm && [ "$$confirm" = "y" ] || exit 1
-	docker stop $$(docker ps -aq) 2>/dev/null || true
-	docker rm $$(docker ps -aq) 2>/dev/null || true
-	docker rmi $$(docker images -q) 2>/dev/null || true
-	docker volume rm $$(docker volume ls -q) 2>/dev/null || true
-	docker network rm $$(docker network ls -q) 2>/dev/null || true
-	docker system prune -a -f --volumes
-	@echo "💥 Экстренная очистка завершена"
 
 # CI локально (имитация GitHub Actions)
 ci-local: test-all
@@ -387,7 +368,7 @@ start-dev-full: setup-monitoring start-monitoring start-post-infrastructure
 	@echo ""
 	@echo "=== Базы данных ==="
 	@echo "  🐧 PgAdmin: http://localhost:5050 (admin@admin.com/admin)"
-	@echo "  🔴 Redis: localhost:6379"
+	@echo "  🔴 Redis: localhost:42379"
 	@echo "  🐛 Kafka UI: http://localhost:9091"
 
 # Остановка всей dev среды
