@@ -78,7 +78,8 @@ func (s *PostService) CreatePost(ctx context.Context, post *model.CreatePostDTO)
 	mediaRepo := tx.MediaRepository()
 	tagRepo := tx.TagRepository()
 
-	createdTags := make([]*model.Tag, 0, len(post.Tags))
+	tagNames := uniqueTagNames(post.Tags)
+	createdTags := make([]*model.Tag, 0, len(tagNames))
 	createdMedia := make([]*model.PostMedia, 0, len(post.MediaItems))
 
 	newPost := &model.Post{
@@ -121,8 +122,8 @@ func (s *PostService) CreatePost(ctx context.Context, post *model.CreatePostDTO)
 		}
 	}
 
-	if len(post.Tags) > 0 {
-		existingTags, err := tagRepo.FindByNames(ctx, post.Tags)
+	if len(tagNames) > 0 {
+		existingTags, err := tagRepo.FindByNames(ctx, tagNames)
 		if err != nil {
 			s.metrics.IncrementPostOperations("create", false)
 			s.log.Error("Failed to find existing tags", slog.String("error", err.Error()))
@@ -134,7 +135,7 @@ func (s *PostService) CreatePost(ctx context.Context, post *model.CreatePostDTO)
 			createdTags = append(createdTags, tag)
 		}
 		missingTags := make([]string, 0)
-		for _, name := range post.Tags {
+		for _, name := range tagNames {
 			if _, found := existingTagNames[name]; !found {
 				missingTags = append(missingTags, name)
 			}
@@ -154,7 +155,7 @@ func (s *PostService) CreatePost(ctx context.Context, post *model.CreatePostDTO)
 			createdTags = append(createdTags, createdTag)
 		}
 
-		tagErr := tagRepo.TagPost(ctx, createdPost.ID, post.Tags)
+		tagErr := tagRepo.TagPost(ctx, createdPost.ID, tagNames)
 		if tagErr != nil {
 			s.metrics.IncrementPostOperations("create", false)
 			if errors.Is(tagErr, custom_errors.ErrPostNotFound) {
@@ -431,8 +432,8 @@ func (s *PostService) UpdatePost(ctx context.Context, userID int64, id int64, po
 		}
 	}
 
-	if len(post.Tags) > 0 {
-		for _, name := range post.Tags {
+	if tagNames := uniqueTagNames(post.Tags); len(tagNames) > 0 {
+		for _, name := range tagNames {
 			_, tagErr := tagRepo.Create(ctx, name)
 			if tagErr != nil && !errors.Is(tagErr, custom_errors.ErrTagAlreadyExists) {
 				if errors.Is(tagErr, custom_errors.ErrTagCreateFailed) {
@@ -445,7 +446,7 @@ func (s *PostService) UpdatePost(ctx context.Context, userID int64, id int64, po
 				return custom_errors.ErrUnknownTagError
 			}
 		}
-		err = tagRepo.ReplacePostTags(ctx, id, post.Tags)
+		err = tagRepo.ReplacePostTags(ctx, id, tagNames)
 		if err != nil {
 			if errors.Is(err, custom_errors.ErrPostNotFound) {
 				s.metrics.IncrementPostOperations("update", false)
@@ -614,4 +615,21 @@ func (s *PostService) DeletePost(ctx context.Context, userID int64, id int64) (e
 	txCommitted = true
 	s.metrics.IncrementPostOperations("delete", true)
 	return nil
+}
+
+func uniqueTagNames(names []string) []string {
+	if len(names) < 2 {
+		return names
+	}
+
+	seen := make(map[string]struct{}, len(names))
+	unique := make([]string, 0, len(names))
+	for _, name := range names {
+		if _, exists := seen[name]; exists {
+			continue
+		}
+		seen[name] = struct{}{}
+		unique = append(unique, name)
+	}
+	return unique
 }

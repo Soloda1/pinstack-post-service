@@ -115,7 +115,7 @@ func (m *MediaRepository) GetByPost(ctx context.Context, postID int64) (media []
 		m.metrics.IncrementDatabaseQueries("media_get_by_post", err == nil)
 	}()
 
-	rows, err := m.db.Query(ctx, `SELECT id, url, type, position, created_at FROM post_media WHERE post_id = @postID ORDER BY position`, pgx.NamedArgs{"postID": postID})
+	rows, err := m.db.Query(ctx, `SELECT id, url, type, position, created_at FROM post_media WHERE post_id = @postID ORDER BY position, id`, pgx.NamedArgs{"postID": postID})
 	if err != nil {
 		m.log.Error("Media query failed", slog.String("error", err.Error()), slog.Int64("post_id", postID))
 		return nil, custom_errors.ErrMediaQueryFailed
@@ -140,7 +140,7 @@ func (m *MediaRepository) GetByPosts(ctx context.Context, postIDs []int64) (resu
 		m.metrics.IncrementDatabaseQueries("media_get_by_posts", err == nil)
 	}()
 
-	rows, err := m.db.Query(ctx, `SELECT post_id, id, url, type, position, created_at FROM post_media WHERE post_id = ANY(@postIDs) ORDER BY post_id, position`, pgx.NamedArgs{"postIDs": postIDs})
+	rows, err := m.db.Query(ctx, `SELECT post_id, id, url, type, position, created_at FROM post_media WHERE post_id = ANY(@postIDs) ORDER BY post_id, position, id`, pgx.NamedArgs{"postIDs": postIDs})
 	if err != nil {
 		m.log.Error("Batch media query failed", slog.String("error", err.Error()), slog.Any("post_ids", postIDs))
 		return nil, custom_errors.ErrMediaBatchQueryFailed

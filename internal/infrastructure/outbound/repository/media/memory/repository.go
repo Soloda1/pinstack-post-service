@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	ports "pinstack-post-service/internal/domain/ports/output"
-	"sort"
 	"sync"
 	"time"
 
@@ -65,9 +64,7 @@ func (m *MediaRepository) Attach(ctx context.Context, postID int64, media []*mod
 		m.mediaByPostID[postID] = append(m.mediaByPostID[postID], newMedia)
 	}
 
-	sort.Slice(m.mediaByPostID[postID], func(i, j int) bool {
-		return m.mediaByPostID[postID][i].Position < m.mediaByPostID[postID][j].Position
-	})
+	model.SortPostMedia(m.mediaByPostID[postID])
 
 	return nil
 }
@@ -86,9 +83,7 @@ func (m *MediaRepository) Reorder(ctx context.Context, postID int64, newPosition
 		}
 	}
 
-	sort.Slice(m.mediaByPostID[postID], func(i, j int) bool {
-		return m.mediaByPostID[postID][i].Position < m.mediaByPostID[postID][j].Position
-	})
+	model.SortPostMedia(m.mediaByPostID[postID])
 
 	return nil
 }

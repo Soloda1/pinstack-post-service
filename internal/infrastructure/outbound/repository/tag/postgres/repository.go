@@ -172,7 +172,7 @@ func (t *TagRepository) TagPost(ctx context.Context, postID int64, tagNames []st
 	}
 
 	batch := &pgx.Batch{}
-	query := `INSERT INTO posts_tags (post_id, tag_id) VALUES (@post_id, (SELECT id FROM tags WHERE name = @tag_name))`
+	query := `INSERT INTO posts_tags (post_id, tag_id) VALUES (@post_id, (SELECT id FROM tags WHERE name = @tag_name)) ON CONFLICT (post_id, tag_id) DO NOTHING`
 
 	for _, tagName := range tagNames {
 		args := pgx.NamedArgs{
@@ -196,8 +196,6 @@ func (t *TagRepository) TagPost(ctx context.Context, postID int64, tagNames []st
 			var pgerr *pgconn.PgError
 			if errors.As(err, &pgerr) {
 				switch pgerr.Code {
-				case "23505":
-					continue
 				case "23503":
 					return custom_errors.ErrTagNotFound
 				}
@@ -287,7 +285,7 @@ func (t *TagRepository) ReplacePostTags(ctx context.Context, postID int64, newTa
 
 	if len(newTags) > 0 {
 		batch := &pgx.Batch{}
-		insertQuery := `INSERT INTO posts_tags (post_id, tag_id) VALUES (@post_id, (SELECT id FROM tags WHERE name = @tag_name))`
+		insertQuery := `INSERT INTO posts_tags (post_id, tag_id) VALUES (@post_id, (SELECT id FROM tags WHERE name = @tag_name)) ON CONFLICT (post_id, tag_id) DO NOTHING`
 
 		for _, tagName := range newTags {
 			batch.Queue(insertQuery, pgx.NamedArgs{

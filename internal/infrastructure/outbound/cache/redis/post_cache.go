@@ -56,6 +56,7 @@ func (p *PostCache) GetPost(ctx context.Context, postID int64) (*model.PostDetai
 	p.metrics.IncrementCacheHits()
 	p.metrics.RecordCacheHitDuration("post_get", time.Since(start))
 	p.log.Debug("Post cache hit", slog.Int64("post_id", postID))
+	model.SortPostMedia(post.Media)
 	return &post, nil
 }
 

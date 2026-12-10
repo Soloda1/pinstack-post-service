@@ -1,7 +1,10 @@
 package model
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
+
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -12,6 +15,13 @@ type PostMedia struct {
 	Type      MediaType          `json:"type"`
 	Position  int32              `json:"position"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+// SortPostMedia orders attachments by position and then by ID.
+func SortPostMedia(media []*PostMedia) {
+	slices.SortFunc(media, func(a, b *PostMedia) int {
+		return cmp.Or(cmp.Compare(a.Position, b.Position), cmp.Compare(a.ID, b.ID))
+	})
 }
 
 type MediaType string
