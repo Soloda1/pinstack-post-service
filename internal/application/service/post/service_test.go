@@ -353,6 +353,21 @@ func TestPostService_GetPostByID(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name: "Post remains readable after author deletion",
+			mocks: func(postRepo *post_repository_mock.Repository, mediaRepo *media_repository_mock.Repository, tagRepo *tag_repository_mock.Repository, userClient *user_client_mock.Client) {
+				postRepo.On("GetByID", mock.Anything, int64(1)).Return(&model.Post{ID: 1, AuthorID: 1, Title: "Test Post"}, nil)
+				userClient.On("GetUser", mock.Anything, int64(1)).Return(nil, custom_errors.ErrUserNotFound)
+				mediaRepo.On("GetByPost", mock.Anything, int64(1)).Return([]*model.PostMedia{}, nil)
+				tagRepo.On("FindByPost", mock.Anything, int64(1)).Return([]*model.Tag{}, nil)
+			},
+			args: args{ctx: context.Background(), postID: 1},
+			want: &model.PostDetailed{
+				Post:  &model.Post{ID: 1, AuthorID: 1, Title: "Test Post"},
+				Media: []*model.PostMedia{},
+				Tags:  []*model.Tag{},
+			},
+		},
+		{
 			name: "Error post not found",
 			mocks: func(postRepo *post_repository_mock.Repository, mediaRepo *media_repository_mock.Repository, tagRepo *tag_repository_mock.Repository, userClient *user_client_mock.Client) {
 				postRepo.On("GetByID", mock.Anything, int64(1)).Return(nil, custom_errors.ErrPostNotFound)
@@ -612,7 +627,7 @@ func TestPostService_ListPosts(t *testing.T) {
 			wantErrType: custom_errors.ErrDatabaseQuery, // As per current service logic
 		},
 		{
-			name: "User not found for a post",
+			name: "List includes posts from deleted authors",
 			mocks: func(postRepo *post_repository_mock.Repository, mediaRepo *media_repository_mock.Repository, tagRepo *tag_repository_mock.Repository, userClient *user_client_mock.Client) {
 				filters := model.PostFilters{Limit: func(i int) *int { return &i }(10), Offset: func(i int) *int { return &i }(0)}
 				posts := []*model.Post{{ID: 1, AuthorID: 1, Title: "Post 1"}}
@@ -625,9 +640,11 @@ func TestPostService_ListPosts(t *testing.T) {
 				ctx:     context.Background(),
 				filters: &model.PostFilters{Limit: func(i int) *int { return &i }(10), Offset: func(i int) *int { return &i }(0)},
 			},
-			want:        nil,
-			wantErr:     true,
-			wantErrType: custom_errors.ErrUserNotFound,
+			want: []*model.PostDetailed{{
+				Post:  &model.Post{ID: 1, AuthorID: 1, Title: "Post 1"},
+				Media: []*model.PostMedia{},
+				Tags:  []*model.Tag{},
+			}},
 		},
 	}
 	for _, tt := range tests {

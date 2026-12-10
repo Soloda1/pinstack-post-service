@@ -153,7 +153,7 @@ func (d *PostServiceCacheDecorator) ListPosts(ctx context.Context, filters *mode
 			d.metrics.IncrementCacheHits()
 			d.metrics.RecordCacheHitDuration("user_get", time.Since(userGetStart))
 			for _, post := range posts {
-				if post.Post != nil && post.Post.AuthorID == authorID {
+				if post.Post != nil && post.Post.AuthorID == authorID && post.Author != nil {
 					post.Author = cachedUser
 				}
 			}

@@ -218,18 +218,15 @@ func (s *PostService) GetPostByID(ctx context.Context, id int64) (*model.PostDet
 	}
 
 	author, err := s.userClient.GetUser(ctx, post.AuthorID)
-	if err != nil {
+	if errors.Is(err, custom_errors.ErrUserNotFound) {
+		s.log.Debug("Author not found", slog.Int64("authorID", post.AuthorID))
+		author = nil
+	} else if err != nil {
 		s.metrics.IncrementPostOperations("get", false)
-		switch {
-		case errors.Is(err, custom_errors.ErrUserNotFound):
-			s.log.Debug("Author not found", slog.Int64("authorID", post.AuthorID))
-			return nil, custom_errors.ErrUserNotFound
-		default:
-			s.log.Error("Failed to get author",
-				slog.String("error", err.Error()),
-				slog.Int64("authorID", post.AuthorID))
-			return nil, custom_errors.ErrExternalServiceError
-		}
+		s.log.Error("Failed to get author",
+			slog.String("error", err.Error()),
+			slog.Int64("authorID", post.AuthorID))
+		return nil, custom_errors.ErrExternalServiceError
 	}
 
 	var media []*model.PostMedia
@@ -311,17 +308,13 @@ func (s *PostService) ListPosts(ctx context.Context, filters *model.PostFilters)
 		}
 
 		author, err := s.userClient.GetUser(ctx, post.AuthorID)
-		if err != nil {
-			switch {
-			case errors.Is(err, custom_errors.ErrUserNotFound):
-				s.metrics.IncrementPostOperations("list", false)
-				s.log.Debug("Author not found", slog.Int64("authorID", post.AuthorID), slog.Any("post", post))
-				return nil, 0, custom_errors.ErrUserNotFound
-			default:
-				s.metrics.IncrementPostOperations("list", false)
-				s.log.Error("Failed to get author", slog.String("error", err.Error()), slog.Int64("authorID", post.AuthorID))
-				return nil, 0, custom_errors.ErrDatabaseQuery
-			}
+		if errors.Is(err, custom_errors.ErrUserNotFound) {
+			s.log.Debug("Author not found", slog.Int64("authorID", post.AuthorID))
+			author = nil
+		} else if err != nil {
+			s.metrics.IncrementPostOperations("list", false)
+			s.log.Error("Failed to get author", slog.String("error", err.Error()), slog.Int64("authorID", post.AuthorID))
+			return nil, 0, custom_errors.ErrDatabaseQuery
 		}
 
 		postDetailed := &model.PostDetailed{
