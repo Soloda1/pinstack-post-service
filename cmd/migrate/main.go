@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"os"
 
 	"pinstack-post-service/internal/infrastructure/config"
@@ -22,7 +23,7 @@ func main() {
 
 	m, err := migrator.NewMigrator(cfg.Database.MigrationsPath, dsn, log)
 	if err != nil {
-		log.Error("Failed to create migrator", "error", err)
+		log.Error("Failed to create migrator", "host", cfg.Database.Host, "error_type", fmt.Sprintf("%T", err))
 		os.Exit(1)
 	}
 	defer func() {

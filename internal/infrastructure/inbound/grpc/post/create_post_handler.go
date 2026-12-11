@@ -87,22 +87,19 @@ func (h *CreatePostHandler) CreatePost(ctx context.Context, req *pb.CreatePostRe
 		if position < MinMediaPosition || position > MaxMediaPosition {
 			h.log.Debug("Invalid media position, adjusting",
 				slog.Int("original_position", int(position)),
-				slog.Int("index", i),
-				slog.String("url", m.GetUrl()))
+				slog.Int("index", i))
 
 			position = int32(i + 1)
 
 			if position > MaxMediaPosition {
 				h.log.Debug("Skipping media item due to position constraints",
 					slog.Int("adjusted_position", int(position)),
-					slog.Int("max_allowed", MaxMediaPosition),
-					slog.String("url", m.GetUrl()))
+					slog.Int("max_allowed", MaxMediaPosition))
 				continue
 			}
 
 			h.log.Debug("Media position adjusted",
-				slog.Int("new_position", int(position)),
-				slog.String("url", m.GetUrl()))
+				slog.Int("new_position", int(position)))
 		}
 		dtoMediaItems = append(dtoMediaItems, &model.PostMediaInput{
 			URL:      m.GetUrl(),

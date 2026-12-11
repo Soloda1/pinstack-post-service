@@ -41,7 +41,7 @@ func main() {
 
 	poolConfig, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
-		log.Error("Failed to parse postgres poolConfig", slog.String("error", err.Error()))
+		log.Error("Failed to parse PostgreSQL configuration", "host", cfg.Database.Host)
 		os.Exit(1)
 	}
 
