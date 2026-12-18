@@ -13,4 +13,5 @@ type Repository interface {
 	Update(ctx context.Context, id int64, update *model.UpdatePostDTO) (*model.Post, error)
 	Delete(ctx context.Context, id int64) error
 	List(ctx context.Context, filters model.PostFilters) ([]*model.Post, int, error)
+	ListByAuthors(ctx context.Context, authorIDs []int64, before *model.PostCursor, limit int) ([]*model.Post, error)
 }

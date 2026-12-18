@@ -115,61 +115,7 @@ func (h *ListPostsHandler) ListPosts(ctx context.Context, req *pb.ListPostsReque
 
 	pbPosts := make([]*pb.Post, len(posts))
 	for i, post := range posts {
-		var pbMedia []*pb.Media
-		if post.Media != nil {
-			pbMedia = make([]*pb.Media, len(post.Media))
-			for j, m := range post.Media {
-				var mediaCreatedAtPb *timestamppb.Timestamp
-				if m.CreatedAt.Valid {
-					mediaCreatedAtPb = timestamppb.New(m.CreatedAt.Time)
-				}
-				pbMedia[j] = &pb.Media{
-					Id:        m.ID,
-					Url:       m.URL,
-					Type:      string(m.Type),
-					Position:  m.Position,
-					CreatedAt: mediaCreatedAtPb,
-				}
-			}
-		}
-
-		var postID int64
-		var authorID int64
-		var title string
-		var content string
-		var createdAtPb *timestamppb.Timestamp
-		var updatedAtPb *timestamppb.Timestamp
-
-		if post.Post != nil {
-			postID = post.Post.ID
-			authorID = post.Post.AuthorID
-			title = post.Post.Title
-			if post.Post.Content != nil {
-				content = *post.Post.Content
-			}
-			if post.Post.CreatedAt.Valid {
-				createdAtPb = timestamppb.New(post.Post.CreatedAt.Time)
-			}
-			if post.Post.UpdatedAt.Valid {
-				updatedAtPb = timestamppb.New(post.Post.UpdatedAt.Time)
-			}
-		}
-
-		pbTags := make([]string, len(post.Tags))
-		for k, t := range post.Tags {
-			pbTags[k] = t.Name
-		}
-
-		pbPosts[i] = &pb.Post{
-			Id:        postID,
-			AuthorId:  authorID,
-			Title:     title,
-			Content:   content,
-			Tags:      pbTags,
-			Media:     pbMedia,
-			CreatedAt: createdAtPb,
-			UpdatedAt: updatedAtPb,
-		}
+		pbPosts[i] = listPostToProto(post)
 	}
 
 	resp := &pb.ListPostsResponse{
@@ -182,4 +128,62 @@ func (h *ListPostsHandler) ListPosts(ctx context.Context, req *pb.ListPostsReque
 		slog.Int("total", total))
 
 	return resp, nil
+}
+
+func listPostToProto(post *model.PostDetailed) *pb.Post {
+	var pbMedia []*pb.Media
+	if post.Media != nil {
+		pbMedia = make([]*pb.Media, len(post.Media))
+		for j, m := range post.Media {
+			var mediaCreatedAtPb *timestamppb.Timestamp
+			if m.CreatedAt.Valid {
+				mediaCreatedAtPb = timestamppb.New(m.CreatedAt.Time)
+			}
+			pbMedia[j] = &pb.Media{
+				Id:        m.ID,
+				Url:       m.URL,
+				Type:      string(m.Type),
+				Position:  m.Position,
+				CreatedAt: mediaCreatedAtPb,
+			}
+		}
+	}
+
+	var postID int64
+	var authorID int64
+	var title string
+	var content string
+	var createdAtPb *timestamppb.Timestamp
+	var updatedAtPb *timestamppb.Timestamp
+
+	if post.Post != nil {
+		postID = post.Post.ID
+		authorID = post.Post.AuthorID
+		title = post.Post.Title
+		if post.Post.Content != nil {
+			content = *post.Post.Content
+		}
+		if post.Post.CreatedAt.Valid {
+			createdAtPb = timestamppb.New(post.Post.CreatedAt.Time)
+		}
+		if post.Post.UpdatedAt.Valid {
+			updatedAtPb = timestamppb.New(post.Post.UpdatedAt.Time)
+		}
+	}
+
+	pbTags := make([]string, len(post.Tags))
+	for k, t := range post.Tags {
+		pbTags[k] = t.Name
+	}
+
+	return &pb.Post{
+		Id:        postID,
+		AuthorId:  authorID,
+		Title:     title,
+		Content:   content,
+		Tags:      pbTags,
+		Media:     pbMedia,
+		CreatedAt: createdAtPb,
+		UpdatedAt: updatedAtPb,
+	}
 }

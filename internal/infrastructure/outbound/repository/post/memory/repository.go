@@ -121,6 +121,43 @@ func (p *PostRepository) Delete(ctx context.Context, id int64) error {
 	return nil
 }
 
+func (p *PostRepository) ListByAuthors(ctx context.Context, authorIDs []int64, before *model.PostCursor, limit int) ([]*model.Post, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	authors := make(map[int64]struct{}, len(authorIDs))
+	for _, id := range authorIDs {
+		authors[id] = struct{}{}
+	}
+
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+
+	posts := make([]*model.Post, 0)
+	for _, post := range p.posts {
+		if _, ok := authors[post.AuthorID]; !ok {
+			continue
+		}
+		if before != nil {
+			order := post.CreatedAt.Time.Compare(before.CreatedAt)
+			if order > 0 || (order == 0 && post.ID >= before.PostID) {
+				continue
+			}
+		}
+		postCopy := *post
+		posts = append(posts, &postCopy)
+	}
+
+	sort.Slice(posts, func(i, j int) bool {
+		order := posts[i].CreatedAt.Time.Compare(posts[j].CreatedAt.Time)
+		if order == 0 {
+			return posts[i].ID > posts[j].ID
+		}
+		return order > 0
+	})
+	return posts[:min(len(posts), limit)], nil
+}
+
 func (p *PostRepository) List(ctx context.Context, filters model.PostFilters) ([]*model.Post, int, error) {
 	p.log.Debug("Listing posts with filters (memory impl)",
 		slog.Any("author_id", filters.AuthorID),

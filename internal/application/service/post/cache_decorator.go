@@ -131,6 +131,10 @@ func (d *PostServiceCacheDecorator) GetPostByID(ctx context.Context, id int64) (
 	return post, nil
 }
 
+func (d *PostServiceCacheDecorator) ListPostsByAuthors(ctx context.Context, authorIDs []int64, before *model.PostCursor, limit int) ([]*model.PostDetailed, *model.PostCursor, error) {
+	return d.service.ListPostsByAuthors(ctx, authorIDs, before, limit)
+}
+
 func (d *PostServiceCacheDecorator) ListPosts(ctx context.Context, filters *model.PostFilters) ([]*model.PostDetailed, int, error) {
 	d.log.Debug("Listing posts with cache decorator")
 

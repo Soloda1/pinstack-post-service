@@ -17,13 +17,14 @@ var validate = validator.New()
 
 type PostGRPCService struct {
 	pb.UnimplementedPostServiceServer
-	postService       post_service.Service
-	log               ports.Logger
-	createPostHandler *CreatePostHandler
-	getPostHandler    *GetPostHandler
-	listPostsHandler  *ListPostsHandler
-	updatePostHandler *UpdatePostHandler
-	deletePostHandler *DeletePostHandler
+	postService               post_service.Service
+	log                       ports.Logger
+	createPostHandler         *CreatePostHandler
+	getPostHandler            *GetPostHandler
+	listPostsHandler          *ListPostsHandler
+	listPostsByAuthorsHandler *ListPostsByAuthorsHandler
+	updatePostHandler         *UpdatePostHandler
+	deletePostHandler         *DeletePostHandler
 }
 
 func NewPostGRPCService(postService post_service.Service, log ports.Logger) *PostGRPCService {
@@ -33,13 +34,14 @@ func NewPostGRPCService(postService post_service.Service, log ports.Logger) *Pos
 	updatePostHandler := NewUpdatePostHandler(postService, validate, log)
 	deletePostHandler := NewDeletePostHandler(postService, validate, log)
 	return &PostGRPCService{
-		postService:       postService,
-		log:               log,
-		createPostHandler: createPostHandler,
-		getPostHandler:    getPostHandler,
-		listPostsHandler:  listPostsHandler,
-		updatePostHandler: updatePostHandler,
-		deletePostHandler: deletePostHandler,
+		postService:               postService,
+		log:                       log,
+		createPostHandler:         createPostHandler,
+		getPostHandler:            getPostHandler,
+		listPostsHandler:          listPostsHandler,
+		listPostsByAuthorsHandler: NewListPostsByAuthorsHandler(postService, validate, log),
+		updatePostHandler:         updatePostHandler,
+		deletePostHandler:         deletePostHandler,
 	}
 }
 
@@ -53,6 +55,10 @@ func (s *PostGRPCService) GetPost(ctx context.Context, req *pb.GetPostRequest) (
 
 func (s *PostGRPCService) ListPosts(ctx context.Context, req *pb.ListPostsRequest) (*pb.ListPostsResponse, error) {
 	return s.listPostsHandler.ListPosts(ctx, req)
+}
+
+func (s *PostGRPCService) ListPostsByAuthors(ctx context.Context, req *pb.ListPostsByAuthorsRequest) (*pb.ListPostsByAuthorsResponse, error) {
+	return s.listPostsByAuthorsHandler.ListPostsByAuthors(ctx, req)
 }
 
 func (s *PostGRPCService) UpdatePost(ctx context.Context, req *pb.UpdatePostRequest) (*pb.Post, error) {

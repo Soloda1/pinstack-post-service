@@ -279,7 +279,42 @@ func (s *PostService) ListPosts(ctx context.Context, filters *model.PostFilters)
 		return nil, 0, custom_errors.ErrDatabaseQuery
 	}
 
+	result, err := s.listPostDetails(ctx, posts)
+	s.metrics.IncrementPostOperations("list", err == nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	return result, total, nil
+}
+
+func (s *PostService) ListPostsByAuthors(ctx context.Context, authorIDs []int64, before *model.PostCursor, limit int) (posts []*model.PostDetailed, next *model.PostCursor, err error) {
+	defer func() {
+		s.metrics.IncrementPostOperations("list_by_authors", err == nil)
+	}()
+
+	if len(authorIDs) == 0 {
+		return []*model.PostDetailed{}, nil, nil
+	}
+	page, err := s.postRepo.ListByAuthors(ctx, authorIDs, before, limit+1)
+	if err != nil {
+		return nil, nil, custom_errors.ErrDatabaseQuery
+	}
+
+	if len(page) > limit {
+		page = page[:limit]
+		last := page[len(page)-1]
+		next = &model.PostCursor{CreatedAt: last.CreatedAt.Time, PostID: last.ID}
+	}
+	posts, err = s.listPostDetails(ctx, page)
+	if err != nil {
+		return nil, nil, err
+	}
+	return posts, next, nil
+}
+
+func (s *PostService) listPostDetails(ctx context.Context, posts []*model.Post) ([]*model.PostDetailed, error) {
 	result := make([]*model.PostDetailed, 0, len(posts))
+	authors := make(map[int64]*model.User)
 	for _, post := range posts {
 		media, err := s.mediaRepo.GetByPost(ctx, post.ID)
 		if err != nil {
@@ -288,9 +323,8 @@ func (s *PostService) ListPosts(ctx context.Context, filters *model.PostFilters)
 				s.log.Debug("Media not found for post", slog.Int64("id", post.ID))
 				media = nil
 			default:
-				s.metrics.IncrementPostOperations("list", false)
 				s.log.Error("Failed to get media by post", slog.String("error", err.Error()), slog.Int64("id", post.ID))
-				return nil, 0, custom_errors.ErrDatabaseQuery
+				return nil, custom_errors.ErrDatabaseQuery
 			}
 		}
 
@@ -301,20 +335,23 @@ func (s *PostService) ListPosts(ctx context.Context, filters *model.PostFilters)
 				s.log.Debug("Tags not found for post", slog.Int64("id", post.ID))
 				tags = nil
 			default:
-				s.metrics.IncrementPostOperations("list", false)
 				s.log.Error("Failed to find tags by post", slog.String("error", err.Error()), slog.Int64("id", post.ID))
-				return nil, 0, custom_errors.ErrDatabaseQuery
+				return nil, custom_errors.ErrDatabaseQuery
 			}
 		}
 
-		author, err := s.userClient.GetUser(ctx, post.AuthorID)
-		if errors.Is(err, custom_errors.ErrUserNotFound) {
-			s.log.Debug("Author not found", slog.Int64("authorID", post.AuthorID))
-			author = nil
-		} else if err != nil {
-			s.metrics.IncrementPostOperations("list", false)
-			s.log.Error("Failed to get author", slog.String("error", err.Error()), slog.Int64("authorID", post.AuthorID))
-			return nil, 0, custom_errors.ErrDatabaseQuery
+		author, found := authors[post.AuthorID]
+		if !found {
+			author, err = s.userClient.GetUser(ctx, post.AuthorID)
+			switch {
+			case errors.Is(err, custom_errors.ErrUserNotFound):
+				s.log.Debug("Author not found", slog.Int64("authorID", post.AuthorID))
+				author = nil
+			case err != nil:
+				s.log.Error("Failed to get author", slog.String("error", err.Error()), slog.Int64("authorID", post.AuthorID))
+				return nil, custom_errors.ErrDatabaseQuery
+			}
+			authors[post.AuthorID] = author
 		}
 
 		postDetailed := &model.PostDetailed{
@@ -325,8 +362,7 @@ func (s *PostService) ListPosts(ctx context.Context, filters *model.PostFilters)
 		}
 		result = append(result, postDetailed)
 	}
-	s.metrics.IncrementPostOperations("list", true)
-	return result, total, nil
+	return result, nil
 }
 
 func (s *PostService) UpdatePost(ctx context.Context, userID int64, id int64, post *model.UpdatePostDTO) (err error) {

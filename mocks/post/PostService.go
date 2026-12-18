@@ -254,6 +254,76 @@ func (_c *Service_ListPosts_Call) RunAndReturn(run func(context.Context, *model.
 	return _c
 }
 
+// ListPostsByAuthors provides a mock function with given fields: ctx, authorIDs, before, limit
+func (_m *Service) ListPostsByAuthors(ctx context.Context, authorIDs []int64, before *model.PostCursor, limit int) ([]*model.PostDetailed, *model.PostCursor, error) {
+	ret := _m.Called(ctx, authorIDs, before, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListPostsByAuthors")
+	}
+
+	var r0 []*model.PostDetailed
+	var r1 *model.PostCursor
+	var r2 error
+	if rf, ok := ret.Get(0).(func(context.Context, []int64, *model.PostCursor, int) ([]*model.PostDetailed, *model.PostCursor, error)); ok {
+		return rf(ctx, authorIDs, before, limit)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, []int64, *model.PostCursor, int) []*model.PostDetailed); ok {
+		r0 = rf(ctx, authorIDs, before, limit)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.PostDetailed)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, []int64, *model.PostCursor, int) *model.PostCursor); ok {
+		r1 = rf(ctx, authorIDs, before, limit)
+	} else {
+		if ret.Get(1) != nil {
+			r1 = ret.Get(1).(*model.PostCursor)
+		}
+	}
+
+	if rf, ok := ret.Get(2).(func(context.Context, []int64, *model.PostCursor, int) error); ok {
+		r2 = rf(ctx, authorIDs, before, limit)
+	} else {
+		r2 = ret.Error(2)
+	}
+
+	return r0, r1, r2
+}
+
+// Service_ListPostsByAuthors_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListPostsByAuthors'
+type Service_ListPostsByAuthors_Call struct {
+	*mock.Call
+}
+
+// ListPostsByAuthors is a helper method to define mock.On call
+//   - ctx context.Context
+//   - authorIDs []int64
+//   - before *model.PostCursor
+//   - limit int
+func (_e *Service_Expecter) ListPostsByAuthors(ctx interface{}, authorIDs interface{}, before interface{}, limit interface{}) *Service_ListPostsByAuthors_Call {
+	return &Service_ListPostsByAuthors_Call{Call: _e.mock.On("ListPostsByAuthors", ctx, authorIDs, before, limit)}
+}
+
+func (_c *Service_ListPostsByAuthors_Call) Run(run func(ctx context.Context, authorIDs []int64, before *model.PostCursor, limit int)) *Service_ListPostsByAuthors_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].([]int64), args[2].(*model.PostCursor), args[3].(int))
+	})
+	return _c
+}
+
+func (_c *Service_ListPostsByAuthors_Call) Return(_a0 []*model.PostDetailed, _a1 *model.PostCursor, _a2 error) *Service_ListPostsByAuthors_Call {
+	_c.Call.Return(_a0, _a1, _a2)
+	return _c
+}
+
+func (_c *Service_ListPostsByAuthors_Call) RunAndReturn(run func(context.Context, []int64, *model.PostCursor, int) ([]*model.PostDetailed, *model.PostCursor, error)) *Service_ListPostsByAuthors_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // UpdatePost provides a mock function with given fields: ctx, userID, id, post
 func (_m *Service) UpdatePost(ctx context.Context, userID int64, id int64, post *model.UpdatePostDTO) error {
 	ret := _m.Called(ctx, userID, id, post)
