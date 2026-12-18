@@ -33,12 +33,12 @@ import (
 )
 
 func TestCommentRPCWithPostgres(t *testing.T) {
-	ctx, db := openCommentRPCDatabase(t)
+	ctx, db := openPostRPCDatabase(t)
 
-	postID := addCommentRPCPost(t, ctx, db)
-	otherPostID := addCommentRPCPost(t, ctx, db)
+	postID := addPostRPCFixture(t, ctx, db)
+	otherPostID := addPostRPCFixture(t, ctx, db)
 	service := comment_service.NewService(postgres.NewCommentRepository(db))
-	client := startCommentRPCServer(t, post_grpc.NewPostGRPCService(nil, service, logger.New("test")))
+	client := startPostRPCServer(t, post_grpc.NewPostGRPCService(nil, service, nil, logger.New("test")))
 
 	empty, err := client.ListComments(ctx, &pb.ListCommentsRequest{PostId: postID, Limit: 20})
 	require.NoError(t, err)
@@ -128,7 +128,7 @@ func TestCommentRPCSanitizesInternalError(t *testing.T) {
 	var output bytes.Buffer
 	log := &logger.Logger{Logger: slog.New(slog.NewTextHandler(&output, nil))}
 	svc := comment_service.NewService(commentCreateFailure{})
-	server := post_grpc.NewPostGRPCService(nil, svc, log)
+	server := post_grpc.NewPostGRPCService(nil, svc, nil, log)
 	_, err := server.CreateComment(context.Background(), &pb.CreateCommentRequest{PostId: 1, AuthorId: 2, Content: "sensitive-test-comment"})
 	require.Equal(t, codes.Internal, status.Code(err))
 	require.NotContains(t, err.Error(), "sensitive-test-comment")
@@ -144,7 +144,7 @@ func (commentCreateFailure) Create(_ context.Context, _, _ int64, content string
 	return nil, errors.New("database diagnostic: " + content)
 }
 
-func openCommentRPCDatabase(t *testing.T) (context.Context, *pgx.Conn) {
+func openPostRPCDatabase(t *testing.T) (context.Context, *pgx.Conn) {
 	t.Helper()
 	dsn := os.Getenv("POST_TEST_DATABASE_URL")
 	if dsn == "" {
@@ -156,7 +156,7 @@ func openCommentRPCDatabase(t *testing.T) (context.Context, *pgx.Conn) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
 
-	schema := pgx.Identifier{fmt.Sprintf("comment_rpc_test_%d", time.Now().UnixNano())}.Sanitize()
+	schema := pgx.Identifier{fmt.Sprintf("post_rpc_test_%d", time.Now().UnixNano())}.Sanitize()
 	_, err = conn.Exec(ctx, "CREATE SCHEMA "+schema)
 	require.NoError(t, err)
 	t.Cleanup(func() {
@@ -176,14 +176,14 @@ func openCommentRPCDatabase(t *testing.T) (context.Context, *pgx.Conn) {
 	return ctx, conn
 }
 
-func addCommentRPCPost(t *testing.T, ctx context.Context, db *pgx.Conn) int64 {
+func addPostRPCFixture(t *testing.T, ctx context.Context, db *pgx.Conn) int64 {
 	t.Helper()
 	var postID int64
 	require.NoError(t, db.QueryRow(ctx, "INSERT INTO posts (author_id, title) VALUES (10, 'Post') RETURNING id").Scan(&postID))
 	return postID
 }
 
-func startCommentRPCServer(t *testing.T, service pb.PostServiceServer) pb.PostServiceClient {
+func startPostRPCServer(t *testing.T, service pb.PostServiceServer) pb.PostServiceClient {
 	t.Helper()
 	listener := bufconn.Listen(1024 * 1024)
 	server := grpc.NewServer()
@@ -191,7 +191,7 @@ func startCommentRPCServer(t *testing.T, service pb.PostServiceServer) pb.PostSe
 	t.Cleanup(server.Stop)
 	go func() { _ = server.Serve(listener) }()
 
-	conn, err := grpc.NewClient("passthrough:///comments-test",
+	conn, err := grpc.NewClient("passthrough:///post-rpc-test",
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
 	)
