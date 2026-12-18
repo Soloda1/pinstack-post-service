@@ -19,6 +19,7 @@ type PostGRPCService struct {
 	pb.UnimplementedPostServiceServer
 	postService               post_service.Service
 	log                       ports.Logger
+	comments                  commentService
 	createPostHandler         *CreatePostHandler
 	getPostHandler            *GetPostHandler
 	listPostsHandler          *ListPostsHandler
@@ -27,7 +28,7 @@ type PostGRPCService struct {
 	deletePostHandler         *DeletePostHandler
 }
 
-func NewPostGRPCService(postService post_service.Service, log ports.Logger) *PostGRPCService {
+func NewPostGRPCService(postService post_service.Service, comments commentService, log ports.Logger) *PostGRPCService {
 	createPostHandler := NewCreatePostHandler(postService, validate, log)
 	getPostHandler := NewGetPostHandler(postService, validate, log)
 	listPostsHandler := NewListPostsHandler(postService, validate, log)
@@ -36,6 +37,7 @@ func NewPostGRPCService(postService post_service.Service, log ports.Logger) *Pos
 	return &PostGRPCService{
 		postService:               postService,
 		log:                       log,
+		comments:                  comments,
 		createPostHandler:         createPostHandler,
 		getPostHandler:            getPostHandler,
 		listPostsHandler:          listPostsHandler,

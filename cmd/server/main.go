@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
+	comment_service "pinstack-post-service/internal/application/service/comment"
 	post_service "pinstack-post-service/internal/application/service/post"
 	"pinstack-post-service/internal/infrastructure/config"
 	delivery_grpc "pinstack-post-service/internal/infrastructure/inbound/grpc"
@@ -22,6 +23,7 @@ import (
 	redis_cache "pinstack-post-service/internal/infrastructure/outbound/cache/redis"
 	user_client "pinstack-post-service/internal/infrastructure/outbound/client/user"
 	prometheus_metrics "pinstack-post-service/internal/infrastructure/outbound/metrics/prometheus"
+	comment_postgres "pinstack-post-service/internal/infrastructure/outbound/repository/comment/postgres"
 	media_postgres "pinstack-post-service/internal/infrastructure/outbound/repository/media/postgres"
 	post_postgres "pinstack-post-service/internal/infrastructure/outbound/repository/post/postgres"
 	"pinstack-post-service/internal/infrastructure/outbound/repository/postgres"
@@ -106,7 +108,8 @@ func main() {
 		metrics,
 	)
 
-	postGRPCApi := post_grpc.NewPostGRPCService(postService, log)
+	comments := comment_service.NewService(comment_postgres.NewCommentRepository(pool))
+	postGRPCApi := post_grpc.NewPostGRPCService(postService, comments, log)
 	grpcServer := delivery_grpc.NewServer(postGRPCApi, cfg.GRPCServer.Address, cfg.GRPCServer.Port, log, metrics)
 
 	metricsServer := metrics_server.NewMetricsServer(cfg.Prometheus.Address, cfg.Prometheus.Port, log)

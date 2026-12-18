@@ -12,6 +12,7 @@ type Comment struct {
 }
 
 type CommentCursor struct {
+	PostID    int64
 	CreatedAt time.Time
 	CommentID int64
 }
