@@ -151,6 +151,8 @@ github.com/soloda1/pinstack-proto-definitions v0.1.22 h1:Wz9QMAwvHLXMCbvr0JrL/vJ
 github.com/soloda1/pinstack-proto-definitions v0.1.22/go.mod h1:Jl7Cv/0eQDLtxI5HdRANm6HYbSjX1x97Za4XRUySwrM=
 github.com/soloda1/pinstack-proto-definitions v0.1.23 h1:c1O6Lh+S0ihXbbhh8+FINR6N+ZQfljZUaeix7mDQQBk=
 github.com/soloda1/pinstack-proto-definitions v0.1.23/go.mod h1:Jl7Cv/0eQDLtxI5HdRANm6HYbSjX1x97Za4XRUySwrM=
+github.com/soloda1/pinstack-proto-definitions v0.1.24 h1:Qff2ZHV3Lrvw/7iUuiGGexZNJBDe93n8KhSrFc+SQmA=
+github.com/soloda1/pinstack-proto-definitions v0.1.24/go.mod h1:Jl7Cv/0eQDLtxI5HdRANm6HYbSjX1x97Za4XRUySwrM=
 github.com/sourcegraph/conc v0.3.0 h1:OQTbbt6P72L20UqAkXXuLOj79LfEanQ+YQFNpLA9ySo=
 github.com/sourcegraph/conc v0.3.0/go.mod h1:Sdozi7LEKbFPqYX2/J+iBAM6HpqSLTASQIKqDmF7Mt0=
 github.com/spf13/afero v1.12.0 h1:UcOPyRBYczmFn6yvphxkn9ZEOY65cpwGKb5mL36mrqs=
