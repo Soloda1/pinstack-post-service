@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	model "pinstack-post-service/internal/domain/models"
+	ports "pinstack-post-service/internal/domain/ports/output"
 	comment_repository "pinstack-post-service/internal/domain/ports/output/comment"
 
 	"github.com/soloda1/pinstack-proto-definitions/custom_errors"
@@ -23,15 +24,27 @@ type commentService interface {
 	DeleteComment(ctx context.Context, postID, commentID, authorID int64) error
 }
 
-func (s *PostGRPCService) CreateComment(ctx context.Context, req *pb.CreateCommentRequest) (*pb.Comment, error) {
-	comment, err := s.comments.CreateComment(ctx, req.GetPostId(), req.GetAuthorId(), req.GetContent())
+type CommentsHandler struct {
+	comments commentService
+	log      ports.Logger
+}
+
+func NewCommentsHandler(comments commentService, log ports.Logger) *CommentsHandler {
+	return &CommentsHandler{
+		comments: comments,
+		log:      log,
+	}
+}
+
+func (h *CommentsHandler) CreateComment(ctx context.Context, req *pb.CreateCommentRequest) (*pb.Comment, error) {
+	comment, err := h.comments.CreateComment(ctx, req.GetPostId(), req.GetAuthorId(), req.GetContent())
 	if err != nil {
-		return nil, s.commentError(ctx, "create", req.GetPostId(), err)
+		return nil, h.commentError(ctx, "create", req.GetPostId(), err)
 	}
 	return commentToProto(comment), nil
 }
 
-func (s *PostGRPCService) ListComments(ctx context.Context, req *pb.ListCommentsRequest) (*pb.ListCommentsResponse, error) {
+func (h *CommentsHandler) ListComments(ctx context.Context, req *pb.ListCommentsRequest) (*pb.ListCommentsResponse, error) {
 	var before *model.CommentCursor
 	if cursor := req.GetBefore(); cursor != nil {
 		if cursor.GetCreatedAt().CheckValid() != nil {
@@ -44,9 +57,9 @@ func (s *PostGRPCService) ListComments(ctx context.Context, req *pb.ListComments
 		}
 	}
 
-	comments, next, err := s.comments.ListComments(ctx, req.GetPostId(), before, int(req.GetLimit()))
+	comments, next, err := h.comments.ListComments(ctx, req.GetPostId(), before, int(req.GetLimit()))
 	if err != nil {
-		return nil, s.commentError(ctx, "list", req.GetPostId(), err)
+		return nil, h.commentError(ctx, "list", req.GetPostId(), err)
 	}
 	result := &pb.ListCommentsResponse{Comments: make([]*pb.Comment, len(comments))}
 	for i, comment := range comments {
@@ -62,22 +75,22 @@ func (s *PostGRPCService) ListComments(ctx context.Context, req *pb.ListComments
 	return result, nil
 }
 
-func (s *PostGRPCService) UpdateComment(ctx context.Context, req *pb.UpdateCommentRequest) (*pb.Comment, error) {
-	comment, err := s.comments.UpdateComment(ctx, req.GetPostId(), req.GetCommentId(), req.GetAuthorId(), req.GetContent())
+func (h *CommentsHandler) UpdateComment(ctx context.Context, req *pb.UpdateCommentRequest) (*pb.Comment, error) {
+	comment, err := h.comments.UpdateComment(ctx, req.GetPostId(), req.GetCommentId(), req.GetAuthorId(), req.GetContent())
 	if err != nil {
-		return nil, s.commentError(ctx, "update", req.GetPostId(), err)
+		return nil, h.commentError(ctx, "update", req.GetPostId(), err)
 	}
 	return commentToProto(comment), nil
 }
 
-func (s *PostGRPCService) DeleteComment(ctx context.Context, req *pb.DeleteCommentRequest) (*emptypb.Empty, error) {
-	if err := s.comments.DeleteComment(ctx, req.GetPostId(), req.GetCommentId(), req.GetAuthorId()); err != nil {
-		return nil, s.commentError(ctx, "delete", req.GetPostId(), err)
+func (h *CommentsHandler) DeleteComment(ctx context.Context, req *pb.DeleteCommentRequest) (*emptypb.Empty, error) {
+	if err := h.comments.DeleteComment(ctx, req.GetPostId(), req.GetCommentId(), req.GetAuthorId()); err != nil {
+		return nil, h.commentError(ctx, "delete", req.GetPostId(), err)
 	}
 	return &emptypb.Empty{}, nil
 }
 
-func (s *PostGRPCService) commentError(ctx context.Context, operation string, postID int64, err error) error {
+func (h *CommentsHandler) commentError(ctx context.Context, operation string, postID int64, err error) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return status.FromContextError(ctxErr).Err()
 	}
@@ -95,7 +108,7 @@ func (s *PostGRPCService) commentError(ctx context.Context, operation string, po
 	case errors.Is(err, context.DeadlineExceeded):
 		return status.Error(codes.DeadlineExceeded, context.DeadlineExceeded.Error())
 	default:
-		s.log.Error("Comment operation failed", slog.String("operation", operation), slog.Int64("post_id", postID))
+		h.log.Error("Comment operation failed", slog.String("operation", operation), slog.Int64("post_id", postID))
 		return status.Error(codes.Internal, "comment operation failed")
 	}
 }

@@ -22,7 +22,7 @@ type PostGRPCService struct {
 	pb.UnimplementedPostServiceServer
 	postService               post_service.Service
 	log                       ports.Logger
-	comments                  commentService
+	commentsHandler           *CommentsHandler
 	likes                     likeService
 	createPostHandler         *CreatePostHandler
 	getPostHandler            *GetPostHandler
@@ -41,7 +41,7 @@ func NewPostGRPCService(postService post_service.Service, comments commentServic
 	return &PostGRPCService{
 		postService:               postService,
 		log:                       log,
-		comments:                  comments,
+		commentsHandler:           NewCommentsHandler(comments, log),
 		likes:                     likes,
 		createPostHandler:         createPostHandler,
 		getPostHandler:            getPostHandler,
@@ -50,6 +50,22 @@ func NewPostGRPCService(postService post_service.Service, comments commentServic
 		updatePostHandler:         updatePostHandler,
 		deletePostHandler:         deletePostHandler,
 	}
+}
+
+func (s *PostGRPCService) CreateComment(ctx context.Context, req *pb.CreateCommentRequest) (*pb.Comment, error) {
+	return s.commentsHandler.CreateComment(ctx, req)
+}
+
+func (s *PostGRPCService) ListComments(ctx context.Context, req *pb.ListCommentsRequest) (*pb.ListCommentsResponse, error) {
+	return s.commentsHandler.ListComments(ctx, req)
+}
+
+func (s *PostGRPCService) UpdateComment(ctx context.Context, req *pb.UpdateCommentRequest) (*pb.Comment, error) {
+	return s.commentsHandler.UpdateComment(ctx, req)
+}
+
+func (s *PostGRPCService) DeleteComment(ctx context.Context, req *pb.DeleteCommentRequest) (*emptypb.Empty, error) {
+	return s.commentsHandler.DeleteComment(ctx, req)
 }
 
 func (s *PostGRPCService) CreatePost(ctx context.Context, req *pb.CreatePostRequest) (*pb.Post, error) {

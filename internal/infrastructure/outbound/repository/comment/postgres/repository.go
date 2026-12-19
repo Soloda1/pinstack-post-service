@@ -31,7 +31,12 @@ func (r *CommentRepository) Create(ctx context.Context, postID, authorID int64, 
         VALUES (@post_id, @author_id, @content)
         RETURNING id, post_id, author_id, content, created_at, updated_at
     `
-	comment, err := scanComment(r.db.QueryRow(ctx, query, pgx.NamedArgs{"post_id": postID, "author_id": authorID, "content": content}))
+	args := pgx.NamedArgs{
+		"post_id":   postID,
+		"author_id": authorID,
+		"content":   content,
+	}
+	comment, err := scanComment(r.db.QueryRow(ctx, query, args))
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "post_comments_post_id_fkey" {
@@ -108,14 +113,18 @@ func (r *CommentRepository) Update(ctx context.Context, postID, commentID, autho
         WHERE post_id = @post_id AND id = @comment_id AND author_id = @author_id
         RETURNING id, post_id, author_id, content, created_at, updated_at
     `
+	args := pgx.NamedArgs{
+		"post_id":    postID,
+		"comment_id": commentID,
+		"author_id":  authorID,
+		"content":    content,
+	}
 	var comment *model.Comment
 	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
 		if err := lockOwnedComment(ctx, tx, postID, commentID, authorID); err != nil {
 			return err
 		}
-		updated, err := scanComment(tx.QueryRow(ctx, query, pgx.NamedArgs{
-			"post_id": postID, "comment_id": commentID, "author_id": authorID, "content": content,
-		}))
+		updated, err := scanComment(tx.QueryRow(ctx, query, args))
 		comment = updated
 		return err
 	})
@@ -130,11 +139,16 @@ func (r *CommentRepository) Delete(ctx context.Context, postID, commentID, autho
         DELETE FROM post_comments
         WHERE post_id = @post_id AND id = @comment_id AND author_id = @author_id
     `
+	args := pgx.NamedArgs{
+		"post_id":    postID,
+		"comment_id": commentID,
+		"author_id":  authorID,
+	}
 	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
 		if err := lockOwnedComment(ctx, tx, postID, commentID, authorID); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, query, pgx.NamedArgs{"post_id": postID, "comment_id": commentID, "author_id": authorID})
+		_, err := tx.Exec(ctx, query, args)
 		return err
 	})
 	if err != nil {
@@ -149,8 +163,9 @@ func lockOwnedComment(ctx context.Context, tx pgx.Tx, postID, commentID, authorI
         WHERE post_id = @post_id AND id = @comment_id
         FOR UPDATE
     `
+	args := pgx.NamedArgs{"post_id": postID, "comment_id": commentID}
 	var ownerID int64
-	err := tx.QueryRow(ctx, query, pgx.NamedArgs{"post_id": postID, "comment_id": commentID}).Scan(&ownerID)
+	err := tx.QueryRow(ctx, query, args).Scan(&ownerID)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return comment_repository.ErrCommentNotFound

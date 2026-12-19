@@ -49,10 +49,10 @@ func (m *commentRepositoryMock) Delete(ctx context.Context, postID, commentID, a
 	return m.Called(ctx, postID, commentID, authorID).Error(0)
 }
 
-func TestPostGRPCService_CreateComment(t *testing.T) {
+func TestCommentsHandler_CreateComment(t *testing.T) {
 	ctx := t.Context()
 	repository := new(commentRepositoryMock)
-	handler := post_grpc.NewPostGRPCService(nil, comment_service.NewService(repository), nil, logger.New("test"))
+	handler := post_grpc.NewCommentsHandler(comment_service.NewService(repository), logger.New("test"))
 	for _, content := range []string{" \u2003\t ", "te\x00xt", string([]byte{0xff}), strings.Repeat("ж", 2001)} {
 		_, err := handler.CreateComment(ctx, &pb.CreateCommentRequest{PostId: 7, AuthorId: 11, Content: content})
 		require.Equal(t, codes.InvalidArgument, status.Code(err))
@@ -75,10 +75,10 @@ func TestPostGRPCService_CreateComment(t *testing.T) {
 	repository.AssertExpectations(t)
 }
 
-func TestPostGRPCService_ListComments(t *testing.T) {
+func TestCommentsHandler_ListComments(t *testing.T) {
 	ctx := t.Context()
 	repository := new(commentRepositoryMock)
-	handler := post_grpc.NewPostGRPCService(nil, comment_service.NewService(repository), nil, logger.New("test"))
+	handler := post_grpc.NewCommentsHandler(comment_service.NewService(repository), logger.New("test"))
 	stamp := time.Date(2026, 1, 2, 3, 4, 5, 654321000, time.UTC)
 	first := &model.Comment{ID: 2, PostID: 7, AuthorID: 11, CreatedAt: stamp, UpdatedAt: stamp}
 	older := &model.Comment{ID: 1, PostID: 7, AuthorID: 12, CreatedAt: stamp, UpdatedAt: stamp}
@@ -113,10 +113,10 @@ func TestPostGRPCService_ListComments(t *testing.T) {
 	repository.AssertExpectations(t)
 }
 
-func TestPostGRPCService_ChangeComment(t *testing.T) {
+func TestCommentsHandler_ChangeComment(t *testing.T) {
 	ctx := t.Context()
 	repository := new(commentRepositoryMock)
-	handler := post_grpc.NewPostGRPCService(nil, comment_service.NewService(repository), nil, logger.New("test"))
+	handler := post_grpc.NewCommentsHandler(comment_service.NewService(repository), logger.New("test"))
 	stamp := time.Date(2026, 1, 2, 3, 4, 5, 654321000, time.UTC)
 	repository.On("Update", ctx, int64(7), int64(2), int64(11), "Edited").Return(&model.Comment{
 		ID: 2, PostID: 7, AuthorID: 11, Content: "Edited", CreatedAt: stamp, UpdatedAt: stamp.Add(time.Second),
@@ -139,7 +139,7 @@ func TestPostGRPCService_ChangeComment(t *testing.T) {
 	repository.AssertExpectations(t)
 }
 
-func TestPostGRPCService_SanitizesCommentError(t *testing.T) {
+func TestCommentsHandler_SanitizesCommentError(t *testing.T) {
 	ctx := t.Context()
 	var output bytes.Buffer
 	log := &logger.Logger{Logger: slog.New(slog.NewTextHandler(&output, nil))}
