@@ -61,7 +61,6 @@ func (s *PostGRPCService) GetPost(ctx context.Context, req *pb.GetPostRequest) (
 	if err != nil {
 		return nil, err
 	}
-	// Read the count after the content cache, so like changes are visible on cache hits.
 	summary, err := s.likes.Get(ctx, post.GetId(), 0)
 	if err != nil {
 		return nil, s.likeError(ctx, "get_post_count", err)
@@ -111,7 +110,6 @@ func (s *PostGRPCService) ListPostsByAuthors(ctx context.Context, req *pb.ListPo
 	if err != nil {
 		return nil, s.likeError(ctx, "list_feed_likes", err)
 	}
-	// A post can disappear between the page and summary reads. Keep the original cursor position.
 	visible := response.Posts[:0]
 	for _, item := range response.Posts {
 		if summary, exists := summaries[item.GetPost().GetId()]; exists {

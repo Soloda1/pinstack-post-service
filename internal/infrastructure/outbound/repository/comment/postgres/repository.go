@@ -28,10 +28,10 @@ func NewCommentRepository(database db.PgDB) *CommentRepository {
 func (r *CommentRepository) Create(ctx context.Context, postID, authorID int64, content string) (*model.Comment, error) {
 	const query = `
         INSERT INTO post_comments (post_id, author_id, content)
-        VALUES ($1, $2, $3)
+        VALUES (@post_id, @author_id, @content)
         RETURNING id, post_id, author_id, content, created_at, updated_at
     `
-	comment, err := scanComment(r.db.QueryRow(ctx, query, postID, authorID, content))
+	comment, err := scanComment(r.db.QueryRow(ctx, query, pgx.NamedArgs{"post_id": postID, "author_id": authorID, "content": content}))
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "post_comments_post_id_fkey" {
@@ -43,7 +43,6 @@ func (r *CommentRepository) Create(ctx context.Context, postID, authorID int64, 
 }
 
 func (r *CommentRepository) ListByPost(ctx context.Context, postID int64, before *model.CommentCursor, limit int) ([]*model.Comment, error) {
-	// The left join distinguishes an existing post with an empty page from a missing post in one snapshot.
 	query := `
         SELECT c.id, c.author_id, c.content, c.created_at, c.updated_at
         FROM posts AS p
@@ -105,8 +104,8 @@ func (r *CommentRepository) ListByPost(ctx context.Context, postID int64, before
 func (r *CommentRepository) Update(ctx context.Context, postID, commentID, authorID int64, content string) (*model.Comment, error) {
 	const query = `
         UPDATE post_comments
-        SET content = $4, updated_at = clock_timestamp()
-        WHERE post_id = $1 AND id = $2 AND author_id = $3
+        SET content = @content, updated_at = clock_timestamp()
+        WHERE post_id = @post_id AND id = @comment_id AND author_id = @author_id
         RETURNING id, post_id, author_id, content, created_at, updated_at
     `
 	var comment *model.Comment
@@ -114,7 +113,9 @@ func (r *CommentRepository) Update(ctx context.Context, postID, commentID, autho
 		if err := lockOwnedComment(ctx, tx, postID, commentID, authorID); err != nil {
 			return err
 		}
-		updated, err := scanComment(tx.QueryRow(ctx, query, postID, commentID, authorID, content))
+		updated, err := scanComment(tx.QueryRow(ctx, query, pgx.NamedArgs{
+			"post_id": postID, "comment_id": commentID, "author_id": authorID, "content": content,
+		}))
 		comment = updated
 		return err
 	})
@@ -127,13 +128,13 @@ func (r *CommentRepository) Update(ctx context.Context, postID, commentID, autho
 func (r *CommentRepository) Delete(ctx context.Context, postID, commentID, authorID int64) error {
 	const query = `
         DELETE FROM post_comments
-        WHERE post_id = $1 AND id = $2 AND author_id = $3
+        WHERE post_id = @post_id AND id = @comment_id AND author_id = @author_id
     `
 	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
 		if err := lockOwnedComment(ctx, tx, postID, commentID, authorID); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, query, postID, commentID, authorID)
+		_, err := tx.Exec(ctx, query, pgx.NamedArgs{"post_id": postID, "comment_id": commentID, "author_id": authorID})
 		return err
 	})
 	if err != nil {
@@ -145,11 +146,11 @@ func (r *CommentRepository) Delete(ctx context.Context, postID, commentID, autho
 func lockOwnedComment(ctx context.Context, tx pgx.Tx, postID, commentID, authorID int64) error {
 	const query = `
         SELECT author_id FROM post_comments
-        WHERE post_id = $1 AND id = $2
+        WHERE post_id = @post_id AND id = @comment_id
         FOR UPDATE
     `
 	var ownerID int64
-	err := tx.QueryRow(ctx, query, postID, commentID).Scan(&ownerID)
+	err := tx.QueryRow(ctx, query, pgx.NamedArgs{"post_id": postID, "comment_id": commentID}).Scan(&ownerID)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return comment_repository.ErrCommentNotFound

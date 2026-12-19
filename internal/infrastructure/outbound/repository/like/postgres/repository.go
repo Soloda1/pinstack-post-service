@@ -26,7 +26,7 @@ func NewLikeRepository(database db.PgDB) *LikeRepository {
 func (r *LikeRepository) Set(ctx context.Context, postID, userID int64) error {
 	const query = `
         INSERT INTO post_likes (post_id, user_id)
-        VALUES ($1, $2)
+        VALUES (@post_id, @user_id)
         ON CONFLICT (post_id, user_id) DO NOTHING
     `
 	if err := r.writeLike(ctx, postID, userID, query); err != nil {
@@ -38,7 +38,7 @@ func (r *LikeRepository) Set(ctx context.Context, postID, userID int64) error {
 func (r *LikeRepository) Remove(ctx context.Context, postID, userID int64) error {
 	const query = `
         DELETE FROM post_likes
-        WHERE post_id = $1 AND user_id = $2
+        WHERE post_id = @post_id AND user_id = @user_id
     `
 	if err := r.writeLike(ctx, postID, userID, query); err != nil {
 		return fmt.Errorf("remove post like: %w", err)
@@ -47,18 +47,17 @@ func (r *LikeRepository) Remove(ctx context.Context, postID, userID int64) error
 }
 
 func (r *LikeRepository) writeLike(ctx context.Context, postID, userID int64, query string) error {
-	const lockPost = "SELECT 1 FROM posts WHERE id = $1 FOR KEY SHARE"
+	const lockPost = "SELECT 1 FROM posts WHERE id = @post_id FOR KEY SHARE"
 	return pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
-		// Keep the post present through the write, including a no-op removal.
 		var exists int
-		err := tx.QueryRow(ctx, lockPost, postID).Scan(&exists)
+		err := tx.QueryRow(ctx, lockPost, pgx.NamedArgs{"post_id": postID}).Scan(&exists)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return custom_errors.ErrPostNotFound
 		}
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, query, postID, userID)
+		_, err = tx.Exec(ctx, query, pgx.NamedArgs{"post_id": postID, "user_id": userID})
 		return err
 	})
 }
@@ -69,13 +68,13 @@ func (r *LikeRepository) Summaries(ctx context.Context, postIDs []int64, viewerI
 		return summaries, nil
 	}
 	const query = `
-        SELECT p.id, count(l.user_id), coalesce(bool_or(l.user_id = $2), false)
+        SELECT p.id, count(l.user_id), coalesce(bool_or(l.user_id = @viewer_id), false)
         FROM posts AS p
         LEFT JOIN post_likes AS l ON l.post_id = p.id
-        WHERE p.id = ANY($1::bigint[])
+        WHERE p.id = ANY(@post_ids::bigint[])
         GROUP BY p.id
     `
-	rows, err := r.db.Query(ctx, query, postIDs, viewerID)
+	rows, err := r.db.Query(ctx, query, pgx.NamedArgs{"post_ids": postIDs, "viewer_id": viewerID})
 	if err != nil {
 		return nil, fmt.Errorf("query post like summaries: %w", err)
 	}

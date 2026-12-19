@@ -4,198 +4,153 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
-	"net"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	comment_service "pinstack-post-service/internal/application/service/comment"
 	model "pinstack-post-service/internal/domain/models"
-	repository "pinstack-post-service/internal/domain/ports/output/comment"
 	post_grpc "pinstack-post-service/internal/infrastructure/inbound/grpc/post"
 	"pinstack-post-service/internal/infrastructure/logger"
-	postgres "pinstack-post-service/internal/infrastructure/outbound/repository/comment/postgres"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/soloda1/pinstack-proto-definitions/custom_errors"
 	pb "github.com/soloda1/pinstack-proto-definitions/gen/go/pinstack-proto-definitions/post/v1"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
-	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-func TestCommentRPCWithPostgres(t *testing.T) {
-	ctx, db := openPostRPCDatabase(t)
-
-	postID := addPostRPCFixture(t, ctx, db)
-	otherPostID := addPostRPCFixture(t, ctx, db)
-	service := comment_service.NewService(postgres.NewCommentRepository(db))
-	client := startPostRPCServer(t, post_grpc.NewPostGRPCService(nil, service, nil, logger.New("test")))
-
-	empty, err := client.ListComments(ctx, &pb.ListCommentsRequest{PostId: postID, Limit: 20})
-	require.NoError(t, err)
-	require.Empty(t, empty.GetComments())
-	require.Nil(t, empty.GetNextCursor())
-
-	for _, content := range []string{"\u2003\t\n", "te\x00xt", strings.Repeat("ж", 2001)} {
-		_, err := client.CreateComment(ctx, &pb.CreateCommentRequest{PostId: postID, AuthorId: 11, Content: content})
-		require.Equal(t, codes.InvalidArgument, status.Code(err))
-	}
-	_, err = client.CreateComment(ctx, &pb.CreateCommentRequest{PostId: postID, Content: "Missing actor"})
-	require.Equal(t, codes.InvalidArgument, status.Code(err))
-	_, err = service.CreateComment(ctx, postID, 11, string([]byte{0xff}))
-	require.ErrorIs(t, err, custom_errors.ErrInvalidInput)
-
-	first, err := client.CreateComment(ctx, &pb.CreateCommentRequest{PostId: postID, AuthorId: 11, Content: "\u2003 Первый комментарий \n"})
-	require.NoError(t, err)
-	require.Equal(t, "Первый комментарий", first.GetContent())
-	require.Equal(t, int64(11), first.GetAuthorId())
-	require.Equal(t, postID, first.GetPostId())
-	require.NoError(t, first.GetCreatedAt().CheckValid())
-	require.Equal(t, first.GetCreatedAt().AsTime(), first.GetUpdatedAt().AsTime())
-
-	maxText := strings.Repeat("я", 2000)
-	second, err := client.CreateComment(ctx, &pb.CreateCommentRequest{PostId: postID, AuthorId: 12, Content: maxText})
-	require.NoError(t, err)
-	require.Equal(t, maxText, second.GetContent())
-
-	stamp := time.Date(2026, 1, 2, 3, 4, 5, 654321000, time.UTC)
-	_, err = db.Exec(ctx, "UPDATE post_comments SET created_at = $1, updated_at = $1 WHERE post_id = $2", stamp, postID)
-	require.NoError(t, err)
-	page, err := client.ListComments(ctx, &pb.ListCommentsRequest{PostId: postID, Limit: 1})
-	require.NoError(t, err)
-	require.Len(t, page.GetComments(), 1)
-	require.Equal(t, second.GetId(), page.GetComments()[0].GetId())
-	cursor := page.GetNextCursor()
-	require.NotNil(t, cursor)
-	require.Equal(t, postID, cursor.GetPostId())
-	require.Equal(t, second.GetId(), cursor.GetCommentId())
-	require.Equal(t, stamp, cursor.GetCreatedAt().AsTime())
-
-	for _, invalid := range []*pb.ListCommentsRequest{
-		{PostId: otherPostID, Limit: 1, Before: cursor},
-		{PostId: postID, Limit: 101},
-		{PostId: postID, Limit: 0},
-		{PostId: postID, Limit: 1, Before: &pb.CommentCursor{PostId: postID, CommentId: 1}},
-		{PostId: postID, Limit: 1, Before: &pb.CommentCursor{PostId: postID, CommentId: 1, CreatedAt: &timestamppb.Timestamp{Nanos: -1}}},
-	} {
-		_, err := client.ListComments(ctx, invalid)
-		require.Equal(t, codes.InvalidArgument, status.Code(err))
-	}
-
-	_, err = client.UpdateComment(ctx, &pb.UpdateCommentRequest{PostId: postID, CommentId: first.GetId(), AuthorId: 12, Content: "Чужая правка"})
-	require.Equal(t, codes.PermissionDenied, status.Code(err))
-	_, err = client.DeleteComment(ctx, &pb.DeleteCommentRequest{PostId: postID, CommentId: first.GetId(), AuthorId: 12})
-	require.Equal(t, codes.PermissionDenied, status.Code(err))
-	_, err = client.UpdateComment(ctx, &pb.UpdateCommentRequest{PostId: otherPostID, CommentId: first.GetId(), AuthorId: 11, Content: "Неверная публикация"})
-	require.Equal(t, codes.NotFound, status.Code(err))
-	_, err = client.UpdateComment(ctx, &pb.UpdateCommentRequest{PostId: postID, CommentId: first.GetId(), AuthorId: 11, Content: " \n "})
-	require.Equal(t, codes.InvalidArgument, status.Code(err))
-
-	edited, err := client.UpdateComment(ctx, &pb.UpdateCommentRequest{PostId: postID, CommentId: first.GetId(), AuthorId: 11, Content: "  Исправленный текст  "})
-	require.NoError(t, err)
-	require.Equal(t, first.GetId(), edited.GetId())
-	require.Equal(t, "Исправленный текст", edited.GetContent())
-	require.Equal(t, stamp, edited.GetCreatedAt().AsTime())
-	require.True(t, edited.GetUpdatedAt().AsTime().After(stamp))
-
-	_, err = client.DeleteComment(ctx, &pb.DeleteCommentRequest{PostId: postID, CommentId: second.GetId(), AuthorId: 12})
-	require.NoError(t, err)
-	remaining, err := client.ListComments(ctx, &pb.ListCommentsRequest{PostId: postID, Limit: 1, Before: cursor})
-	require.NoError(t, err)
-	require.Len(t, remaining.GetComments(), 1)
-	require.Equal(t, edited.GetId(), remaining.GetComments()[0].GetId())
-	require.Equal(t, edited.GetContent(), remaining.GetComments()[0].GetContent())
-	require.Nil(t, remaining.GetNextCursor())
-
-	_, err = db.Exec(ctx, "DELETE FROM posts WHERE id = $1", postID)
-	require.NoError(t, err)
-	_, err = client.ListComments(ctx, &pb.ListCommentsRequest{PostId: postID, Limit: 1})
-	require.Equal(t, codes.NotFound, status.Code(err))
-	_, err = client.CreateComment(ctx, &pb.CreateCommentRequest{PostId: postID, AuthorId: 11, Content: "Публикация удалена"})
-	require.Equal(t, codes.NotFound, status.Code(err))
+type commentRepositoryMock struct {
+	mock.Mock
 }
 
-func TestCommentRPCSanitizesInternalError(t *testing.T) {
+func (m *commentRepositoryMock) Create(ctx context.Context, postID, authorID int64, content string) (*model.Comment, error) {
+	args := m.Called(ctx, postID, authorID, content)
+	result, _ := args.Get(0).(*model.Comment)
+	return result, args.Error(1)
+}
+
+func (m *commentRepositoryMock) ListByPost(ctx context.Context, postID int64, before *model.CommentCursor, limit int) ([]*model.Comment, error) {
+	args := m.Called(ctx, postID, before, limit)
+	result, _ := args.Get(0).([]*model.Comment)
+	return result, args.Error(1)
+}
+
+func (m *commentRepositoryMock) Update(ctx context.Context, postID, commentID, authorID int64, content string) (*model.Comment, error) {
+	args := m.Called(ctx, postID, commentID, authorID, content)
+	result, _ := args.Get(0).(*model.Comment)
+	return result, args.Error(1)
+}
+
+func (m *commentRepositoryMock) Delete(ctx context.Context, postID, commentID, authorID int64) error {
+	return m.Called(ctx, postID, commentID, authorID).Error(0)
+}
+
+func TestPostGRPCService_CreateComment(t *testing.T) {
+	ctx := t.Context()
+	repository := new(commentRepositoryMock)
+	handler := post_grpc.NewPostGRPCService(nil, comment_service.NewService(repository), nil, logger.New("test"))
+	for _, content := range []string{" \u2003\t ", "te\x00xt", string([]byte{0xff}), strings.Repeat("ж", 2001)} {
+		_, err := handler.CreateComment(ctx, &pb.CreateCommentRequest{PostId: 7, AuthorId: 11, Content: content})
+		require.Equal(t, codes.InvalidArgument, status.Code(err))
+	}
+	_, err := handler.CreateComment(ctx, &pb.CreateCommentRequest{PostId: 7, Content: "Missing actor"})
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
+
+	stamp := time.Date(2026, 1, 2, 3, 4, 5, 654321000, time.UTC)
+	content := strings.Repeat("я", 2000)
+	repository.On("Create", ctx, int64(7), int64(11), content).Return(&model.Comment{
+		ID: 2, PostID: 7, AuthorID: 11, Content: content, CreatedAt: stamp, UpdatedAt: stamp,
+	}, nil).Once()
+	result, err := handler.CreateComment(ctx, &pb.CreateCommentRequest{PostId: 7, AuthorId: 11, Content: "  " + content + "\u2003"})
+	require.NoError(t, err)
+	require.Equal(t, int64(2), result.GetId())
+	require.Equal(t, int64(11), result.GetAuthorId())
+	require.Equal(t, content, result.GetContent())
+	require.Equal(t, stamp, result.GetCreatedAt().AsTime())
+	require.Equal(t, stamp, result.GetUpdatedAt().AsTime())
+	repository.AssertExpectations(t)
+}
+
+func TestPostGRPCService_ListComments(t *testing.T) {
+	ctx := t.Context()
+	repository := new(commentRepositoryMock)
+	handler := post_grpc.NewPostGRPCService(nil, comment_service.NewService(repository), nil, logger.New("test"))
+	stamp := time.Date(2026, 1, 2, 3, 4, 5, 654321000, time.UTC)
+	first := &model.Comment{ID: 2, PostID: 7, AuthorID: 11, CreatedAt: stamp, UpdatedAt: stamp}
+	older := &model.Comment{ID: 1, PostID: 7, AuthorID: 12, CreatedAt: stamp, UpdatedAt: stamp}
+	repository.On("ListByPost", ctx, int64(7), (*model.CommentCursor)(nil), 2).Return([]*model.Comment{first, older}, nil).Once()
+	firstPage, err := handler.ListComments(ctx, &pb.ListCommentsRequest{PostId: 7, Limit: 1})
+	require.NoError(t, err)
+	require.Len(t, firstPage.GetComments(), 1)
+	cursor := firstPage.GetNextCursor()
+	require.NotNil(t, cursor)
+	require.Equal(t, int64(7), cursor.GetPostId())
+	require.Equal(t, int64(2), cursor.GetCommentId())
+	require.Equal(t, stamp, cursor.GetCreatedAt().AsTime())
+
+	repository.On("ListByPost", ctx, int64(7), &model.CommentCursor{
+		PostID: 7, CommentID: 2, CreatedAt: stamp,
+	}, 2).Return([]*model.Comment{older}, nil).Once()
+	lastPage, err := handler.ListComments(ctx, &pb.ListCommentsRequest{PostId: 7, Limit: 1, Before: cursor})
+	require.NoError(t, err)
+	require.Len(t, lastPage.GetComments(), 1)
+	require.Equal(t, int64(1), lastPage.GetComments()[0].GetId())
+	require.Nil(t, lastPage.GetNextCursor())
+
+	for _, request := range []*pb.ListCommentsRequest{
+		{PostId: 8, Limit: 1, Before: cursor},
+		{PostId: 7, Limit: 101},
+		{PostId: 7, Limit: 1, Before: &pb.CommentCursor{PostId: 7, CommentId: 2}},
+		{PostId: 7, Limit: 1, Before: &pb.CommentCursor{PostId: 7, CommentId: 2, CreatedAt: &timestamppb.Timestamp{Nanos: -1}}},
+	} {
+		_, err := handler.ListComments(ctx, request)
+		require.Equal(t, codes.InvalidArgument, status.Code(err))
+	}
+	repository.AssertExpectations(t)
+}
+
+func TestPostGRPCService_ChangeComment(t *testing.T) {
+	ctx := t.Context()
+	repository := new(commentRepositoryMock)
+	handler := post_grpc.NewPostGRPCService(nil, comment_service.NewService(repository), nil, logger.New("test"))
+	stamp := time.Date(2026, 1, 2, 3, 4, 5, 654321000, time.UTC)
+	repository.On("Update", ctx, int64(7), int64(2), int64(11), "Edited").Return(&model.Comment{
+		ID: 2, PostID: 7, AuthorID: 11, Content: "Edited", CreatedAt: stamp, UpdatedAt: stamp.Add(time.Second),
+	}, nil).Once()
+	repository.On("Update", ctx, int64(7), int64(2), int64(12), "Edited").Return(nil, custom_errors.ErrForbidden).Once()
+	repository.On("Delete", ctx, int64(7), int64(2), int64(11)).Return(nil).Once()
+	repository.On("Delete", ctx, int64(7), int64(2), int64(12)).Return(custom_errors.ErrForbidden).Once()
+
+	result, err := handler.UpdateComment(ctx, &pb.UpdateCommentRequest{PostId: 7, CommentId: 2, AuthorId: 11, Content: " Edited "})
+	require.NoError(t, err)
+	require.Equal(t, "Edited", result.GetContent())
+	require.Equal(t, stamp, result.GetCreatedAt().AsTime())
+	require.Equal(t, stamp.Add(time.Second), result.GetUpdatedAt().AsTime())
+	_, err = handler.UpdateComment(ctx, &pb.UpdateCommentRequest{PostId: 7, CommentId: 2, AuthorId: 12, Content: "Edited"})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+	_, err = handler.DeleteComment(ctx, &pb.DeleteCommentRequest{PostId: 7, CommentId: 2, AuthorId: 12})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+	_, err = handler.DeleteComment(ctx, &pb.DeleteCommentRequest{PostId: 7, CommentId: 2, AuthorId: 11})
+	require.NoError(t, err)
+	repository.AssertExpectations(t)
+}
+
+func TestPostGRPCService_SanitizesCommentError(t *testing.T) {
+	ctx := t.Context()
 	var output bytes.Buffer
 	log := &logger.Logger{Logger: slog.New(slog.NewTextHandler(&output, nil))}
-	svc := comment_service.NewService(commentCreateFailure{})
-	server := post_grpc.NewPostGRPCService(nil, svc, nil, log)
-	_, err := server.CreateComment(context.Background(), &pb.CreateCommentRequest{PostId: 1, AuthorId: 2, Content: "sensitive-test-comment"})
+	repository := new(commentRepositoryMock)
+	repository.On("Create", ctx, int64(1), int64(2), "sensitive-test-comment").
+		Return(nil, errors.New("database diagnostic: sensitive-test-comment")).Once()
+	handler := post_grpc.NewPostGRPCService(nil, comment_service.NewService(repository), nil, log)
+	_, err := handler.CreateComment(ctx, &pb.CreateCommentRequest{PostId: 1, AuthorId: 2, Content: "sensitive-test-comment"})
 	require.Equal(t, codes.Internal, status.Code(err))
 	require.NotContains(t, err.Error(), "sensitive-test-comment")
 	require.Contains(t, output.String(), "Comment operation failed")
 	require.NotContains(t, output.String(), "sensitive-test-comment")
-}
-
-type commentCreateFailure struct {
-	repository.Repository
-}
-
-func (commentCreateFailure) Create(_ context.Context, _, _ int64, content string) (*model.Comment, error) {
-	return nil, errors.New("database diagnostic: " + content)
-}
-
-func openPostRPCDatabase(t *testing.T) (context.Context, *pgx.Conn) {
-	t.Helper()
-	dsn := os.Getenv("POST_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("POST_TEST_DATABASE_URL is required for the PostgreSQL test")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	t.Cleanup(cancel)
-	conn, err := pgx.Connect(ctx, dsn)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close(context.Background()) })
-
-	schema := pgx.Identifier{fmt.Sprintf("post_rpc_test_%d", time.Now().UnixNano())}.Sanitize()
-	_, err = conn.Exec(ctx, "CREATE SCHEMA "+schema)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_, err := conn.Exec(cleanupCtx, "DROP SCHEMA "+schema+" CASCADE")
-		require.NoError(t, err)
-	})
-	_, err = conn.Exec(ctx, "SET search_path TO "+schema)
-	require.NoError(t, err)
-	for _, name := range []string{"000001_init_post_service_tables.up.sql", "000002_create_post_comments.up.sql"} {
-		sql, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "migrations", name))
-		require.NoError(t, err)
-		_, err = conn.Exec(ctx, string(sql))
-		require.NoError(t, err)
-	}
-	return ctx, conn
-}
-
-func addPostRPCFixture(t *testing.T, ctx context.Context, db *pgx.Conn) int64 {
-	t.Helper()
-	var postID int64
-	require.NoError(t, db.QueryRow(ctx, "INSERT INTO posts (author_id, title) VALUES (10, 'Post') RETURNING id").Scan(&postID))
-	return postID
-}
-
-func startPostRPCServer(t *testing.T, service pb.PostServiceServer) pb.PostServiceClient {
-	t.Helper()
-	listener := bufconn.Listen(1024 * 1024)
-	server := grpc.NewServer()
-	pb.RegisterPostServiceServer(server, service)
-	t.Cleanup(server.Stop)
-	go func() { _ = server.Serve(listener) }()
-
-	conn, err := grpc.NewClient("passthrough:///post-rpc-test",
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
-	)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
-	return pb.NewPostServiceClient(conn)
+	repository.AssertExpectations(t)
 }

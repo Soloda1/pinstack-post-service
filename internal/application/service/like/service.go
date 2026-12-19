@@ -31,7 +31,6 @@ func (s *Service) Remove(ctx context.Context, postID, userID int64) error {
 	return s.repo.Remove(ctx, postID, userID)
 }
 
-// Get returns the count for a post. Viewer ID zero requests only the public count.
 func (s *Service) Get(ctx context.Context, postID, viewerID int64) (model.PostLikeSummary, error) {
 	if postID <= 0 {
 		return model.PostLikeSummary{}, custom_errors.ErrInvalidInput

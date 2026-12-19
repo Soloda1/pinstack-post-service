@@ -36,23 +36,28 @@ func (p *PostRepository) ListByAuthors(ctx context.Context, authorIDs []int64, b
 	query += " ORDER BY created_at DESC, id DESC LIMIT @limit"
 
 	rows, err := p.db.Query(ctx, query, args)
-	if err == nil {
-		posts, err = pgx.CollectRows(rows, scanFeedPost)
-	}
 	if err != nil {
-		p.log.Error("Failed to list posts by authors", slog.Any("error", err))
+		p.log.Error("Failed to query posts by authors", slog.String("error", err.Error()))
+		return nil, custom_errors.ErrDatabaseQuery
+	}
+	defer rows.Close()
+
+	posts = make([]*model.Post, 0)
+	for rows.Next() {
+		var post model.Post
+		var createdAt, updatedAt time.Time
+		err := rows.Scan(&post.ID, &post.AuthorID, &post.Title, &post.Content, &createdAt, &updatedAt)
+		if err != nil {
+			p.log.Error("Failed to scan post by authors", slog.String("error", err.Error()))
+			return nil, custom_errors.ErrDatabaseQuery
+		}
+		post.CreatedAt = pgtype.Timestamp{Time: createdAt.UTC(), Valid: true}
+		post.UpdatedAt = pgtype.Timestamp{Time: updatedAt.UTC(), Valid: true}
+		posts = append(posts, &post)
+	}
+	if err := rows.Err(); err != nil {
+		p.log.Error("Error during posts by authors iteration", slog.String("error", err.Error()))
 		return nil, custom_errors.ErrDatabaseQuery
 	}
 	return posts, nil
-}
-
-func scanFeedPost(row pgx.CollectableRow) (*model.Post, error) {
-	var post model.Post
-	var createdAt, updatedAt time.Time
-	if err := row.Scan(&post.ID, &post.AuthorID, &post.Title, &post.Content, &createdAt, &updatedAt); err != nil {
-		return nil, err
-	}
-	post.CreatedAt = pgtype.Timestamp{Time: createdAt.UTC(), Valid: true}
-	post.UpdatedAt = pgtype.Timestamp{Time: updatedAt.UTC(), Valid: true}
-	return &post, nil
 }

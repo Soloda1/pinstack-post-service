@@ -95,7 +95,6 @@ func (s *PostGRPCService) commentError(ctx context.Context, operation string, po
 	case errors.Is(err, context.DeadlineExceeded):
 		return status.Error(codes.DeadlineExceeded, context.DeadlineExceeded.Error())
 	default:
-		// PostgreSQL diagnostics can contain the submitted text.
 		s.log.Error("Comment operation failed", slog.String("operation", operation), slog.Int64("post_id", postID))
 		return status.Error(codes.Internal, "comment operation failed")
 	}
