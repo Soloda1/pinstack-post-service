@@ -29,7 +29,7 @@ func NewPostServiceCacheDecorator(
 	postCache cache.PostCache,
 	log output.Logger,
 	metrics output.MetricsProvider,
-) post_service.Service {
+) *PostServiceCacheDecorator {
 	return &PostServiceCacheDecorator{
 		service:   service,
 		userCache: userCache,

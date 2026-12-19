@@ -35,7 +35,7 @@ type PostgresUnitOfWork struct {
 	metrics ports.MetricsProvider
 }
 
-func NewPostgresUOW(pool *pgxpool.Pool, log ports.Logger, metrics ports.MetricsProvider) UnitOfWork {
+func NewPostgresUOW(pool *pgxpool.Pool, log ports.Logger, metrics ports.MetricsProvider) *PostgresUnitOfWork {
 	return &PostgresUnitOfWork{pool: pool, log: log, metrics: metrics}
 }
 
