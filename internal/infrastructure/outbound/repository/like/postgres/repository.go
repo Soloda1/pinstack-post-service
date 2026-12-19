@@ -48,16 +48,21 @@ func (r *LikeRepository) Remove(ctx context.Context, postID, userID int64) error
 
 func (r *LikeRepository) writeLike(ctx context.Context, postID, userID int64, query string) error {
 	const lockPost = "SELECT 1 FROM posts WHERE id = @post_id FOR KEY SHARE"
+	postArgs := pgx.NamedArgs{"post_id": postID}
+	args := pgx.NamedArgs{
+		"post_id": postID,
+		"user_id": userID,
+	}
 	return pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
 		var exists int
-		err := tx.QueryRow(ctx, lockPost, pgx.NamedArgs{"post_id": postID}).Scan(&exists)
+		err := tx.QueryRow(ctx, lockPost, postArgs).Scan(&exists)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return custom_errors.ErrPostNotFound
 		}
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, query, pgx.NamedArgs{"post_id": postID, "user_id": userID})
+		_, err = tx.Exec(ctx, query, args)
 		return err
 	})
 }
@@ -74,7 +79,11 @@ func (r *LikeRepository) Summaries(ctx context.Context, postIDs []int64, viewerI
         WHERE p.id = ANY(@post_ids::bigint[])
         GROUP BY p.id
     `
-	rows, err := r.db.Query(ctx, query, pgx.NamedArgs{"post_ids": postIDs, "viewer_id": viewerID})
+	args := pgx.NamedArgs{
+		"post_ids":  postIDs,
+		"viewer_id": viewerID,
+	}
+	rows, err := r.db.Query(ctx, query, args)
 	if err != nil {
 		return nil, fmt.Errorf("query post like summaries: %w", err)
 	}

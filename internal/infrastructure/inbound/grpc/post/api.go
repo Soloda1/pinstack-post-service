@@ -9,7 +9,6 @@ import (
 	pb "github.com/soloda1/pinstack-proto-definitions/gen/go/pinstack-proto-definitions/post/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -20,10 +19,8 @@ var validate = validator.New()
 
 type PostGRPCService struct {
 	pb.UnimplementedPostServiceServer
-	postService               post_service.Service
-	log                       ports.Logger
 	commentsHandler           *CommentsHandler
-	likes                     likeService
+	likesHandler              *LikesHandler
 	createPostHandler         *CreatePostHandler
 	getPostHandler            *GetPostHandler
 	listPostsHandler          *ListPostsHandler
@@ -39,10 +36,8 @@ func NewPostGRPCService(postService post_service.Service, comments commentServic
 	updatePostHandler := NewUpdatePostHandler(postService, validate, log)
 	deletePostHandler := NewDeletePostHandler(postService, validate, log)
 	return &PostGRPCService{
-		postService:               postService,
-		log:                       log,
 		commentsHandler:           NewCommentsHandler(comments, log),
-		likes:                     likes,
+		likesHandler:              NewLikesHandler(likes, log),
 		createPostHandler:         createPostHandler,
 		getPostHandler:            getPostHandler,
 		listPostsHandler:          listPostsHandler,
@@ -68,6 +63,18 @@ func (s *PostGRPCService) DeleteComment(ctx context.Context, req *pb.DeleteComme
 	return s.commentsHandler.DeleteComment(ctx, req)
 }
 
+func (s *PostGRPCService) SetPostLike(ctx context.Context, req *pb.PostLikeRequest) (*emptypb.Empty, error) {
+	return s.likesHandler.SetPostLike(ctx, req)
+}
+
+func (s *PostGRPCService) RemovePostLike(ctx context.Context, req *pb.PostLikeRequest) (*emptypb.Empty, error) {
+	return s.likesHandler.RemovePostLike(ctx, req)
+}
+
+func (s *PostGRPCService) GetPostLike(ctx context.Context, req *pb.PostLikeRequest) (*pb.PostLikeSummary, error) {
+	return s.likesHandler.GetPostLike(ctx, req)
+}
+
 func (s *PostGRPCService) CreatePost(ctx context.Context, req *pb.CreatePostRequest) (*pb.Post, error) {
 	return s.createPostHandler.CreatePost(ctx, req)
 }
@@ -77,12 +84,7 @@ func (s *PostGRPCService) GetPost(ctx context.Context, req *pb.GetPostRequest) (
 	if err != nil {
 		return nil, err
 	}
-	summary, err := s.likes.Get(ctx, post.GetId(), 0)
-	if err != nil {
-		return nil, s.likeError(ctx, "get_post_count", err)
-	}
-	post.LikesCount = proto.Int64(summary.Count)
-	return post, nil
+	return s.likesHandler.addLikeCount(ctx, post)
 }
 
 func (s *PostGRPCService) ListPosts(ctx context.Context, req *pb.ListPostsRequest) (*pb.ListPostsResponse, error) {
@@ -90,23 +92,7 @@ func (s *PostGRPCService) ListPosts(ctx context.Context, req *pb.ListPostsReques
 	if err != nil || len(response.GetPosts()) == 0 {
 		return response, err
 	}
-	ids := make([]int64, len(response.Posts))
-	for i, post := range response.Posts {
-		ids[i] = post.GetId()
-	}
-	summaries, err := s.likes.Summaries(ctx, ids, 0)
-	if err != nil {
-		return nil, s.likeError(ctx, "list_post_counts", err)
-	}
-	visible := response.Posts[:0]
-	for _, post := range response.Posts {
-		if summary, exists := summaries[post.GetId()]; exists {
-			post.LikesCount = proto.Int64(summary.Count)
-			visible = append(visible, post)
-		}
-	}
-	response.Posts = visible
-	return response, nil
+	return s.likesHandler.addPublicLikeCounts(ctx, response)
 }
 
 func (s *PostGRPCService) ListPostsByAuthors(ctx context.Context, req *pb.ListPostsByAuthorsRequest) (*pb.ListPostsByAuthorsResponse, error) {
@@ -118,26 +104,7 @@ func (s *PostGRPCService) ListPostsByAuthors(ctx context.Context, req *pb.ListPo
 	if err != nil || len(response.GetPosts()) == 0 {
 		return response, err
 	}
-	ids := make([]int64, len(response.Posts))
-	for i, item := range response.Posts {
-		ids[i] = item.GetPost().GetId()
-	}
-	summaries, err := s.likes.Summaries(ctx, ids, viewerID)
-	if err != nil {
-		return nil, s.likeError(ctx, "list_feed_likes", err)
-	}
-	visible := response.Posts[:0]
-	for _, item := range response.Posts {
-		if summary, exists := summaries[item.GetPost().GetId()]; exists {
-			item.Post.LikesCount = proto.Int64(summary.Count)
-			if viewerID != 0 {
-				item.LikedByMe = proto.Bool(summary.LikedByViewer)
-			}
-			visible = append(visible, item)
-		}
-	}
-	response.Posts = visible
-	return response, nil
+	return s.likesHandler.addFeedLikes(ctx, response, viewerID)
 }
 
 func (s *PostGRPCService) UpdatePost(ctx context.Context, req *pb.UpdatePostRequest) (*pb.Post, error) {

@@ -41,10 +41,10 @@ func (m *likeRepositoryMock) Summaries(ctx context.Context, postIDs []int64, vie
 	return result, args.Error(1)
 }
 
-func TestPostGRPCService_LikeOperations(t *testing.T) {
+func TestLikesHandler_LikeOperations(t *testing.T) {
 	ctx := t.Context()
 	repository := new(likeRepositoryMock)
-	handler := post_grpc.NewPostGRPCService(nil, nil, like_service.NewService(repository), logger.New("test"))
+	handler := post_grpc.NewLikesHandler(like_service.NewService(repository), logger.New("test"))
 	request := &pb.PostLikeRequest{PostId: 7, UserId: 21}
 	invalid := &pb.PostLikeRequest{PostId: 7}
 
